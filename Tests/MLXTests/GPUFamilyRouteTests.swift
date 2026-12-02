@@ -120,6 +120,80 @@
             }
         }
 
+        /// The NAX sorted gather takes its 64-row tile from the rows per expert the variable
+        /// names, with the same bits as the 32-row tile; a value that is not a count from 1 to
+        /// 65536 leaves the rule at 64. Without NAX the variable moves nothing
+        /// (numen-tech/gemma4-qat#2434).
+        func testGatherQmmTile64MinRowsMovesTheNAXSortedGatherTile() throws {
+            XCTAssertGreaterThanOrEqual(GPUFamilyRoute.gatherQmmTile64MinRowsVersion, 1)
+            let key = GPUFamilyRoute.gatherQmmTile64MinRowsEnvironmentKey
+            XCTAssertEqual(key, "MLX_GATHER_QMM_TILE64_MIN_ROWS")
+            let saved = ProcessInfo.processInfo.environment[key]
+            defer {
+                if let saved { setenv(key, saved, 1) } else { unsetenv(key) }
+            }
+            let nax = GPUFamilyRoute.isNAXAvailable
+            let experts = 16
+            let (outputs, inputs) = (128, 512)
+            let modes: [(QuantizationMode, DType, Int?, Int?)] = [
+                (.affine, .float16, 64, 4), (.nvfp4, .bfloat16, nil, nil),
+                (.mxfp8, .bfloat16, nil, nil),
+            ]
+            for (index, (mode, dtype, groupSize, bits)) in modes.enumerated() {
+                let w = MLXRandom.normal(
+                    [experts, outputs, inputs], key: MLXRandom.key(UInt64(10 + index))
+                ).asType(dtype)
+                let (wq, scales, biases) = quantized(
+                    w, groupSize: groupSize, bits: bits, mode: mode, stream: .gpu)
+                for rows in [4, 16, 32, 48, 64] {
+                    let count = experts * rows
+                    let x = MLXRandom.normal(
+                        [count, 1, inputs], key: MLXRandom.key(UInt64(100 + rows))
+                    ).asType(dtype)
+                    let indices = (MLXArray(0 ..< Int32(count)) / Int32(rows)).asType(.uint32)
+                    eval(x, indices, wq, scales)
+                    func run(_ value: String?) -> (MLXArray, String) {
+                        if let value { setenv(key, value, 1) } else { unsetenv(key) }
+                        let (y, kernels) = GPUFamilyRoute.traceKernels { () -> MLXArray in
+                            let y = gatherQuantizedMM(
+                                x, wq, scales: scales, biases: biases, rhsIndices: indices,
+                                transpose: true, groupSize: groupSize, bits: bits, mode: mode,
+                                sortedIndices: true, stream: .gpu)
+                            eval(y)
+                            return y
+                        }
+                        return (y, kernels.last { $0.contains("_gather_qmm_rhs_") } ?? "")
+                    }
+                    let (reference, name) = run(nil)
+                    let label = "\(mode), \(rows) rows per expert"
+                    XCTAssertEqual(name.contains("_gather_qmm_rhs_nax_"), nax, "\(label): \(name)")
+                    if nax {
+                        XCTAssertTrue(
+                            name.contains(rows >= 64 ? "_bm_64_" : "_bm_32_"), "\(label): \(name)")
+                    }
+                    let cases: [(String, Bool)] = [
+                        ("\(rows)", true), ("1", true), ("\(rows + 1)", false),
+                        ("0", rows >= 64), ("-\(rows)", rows >= 64), ("\(rows)x", rows >= 64),
+                        ("", rows >= 64), ("65537", rows >= 64),
+                    ]
+                    for (value, tile64) in cases {
+                        let (y, taken) = run(value)
+                        XCTAssertTrue(
+                            arrayEqual(y.asType(.float32), reference.asType(.float32)).item(
+                                Bool.self),
+                            "\(label), \(value)")
+                        if nax {
+                            XCTAssertTrue(
+                                taken.contains(tile64 ? "_bm_64_" : "_bm_32_"),
+                                "\(label), \(value): \(taken)")
+                        } else {
+                            XCTAssertEqual(taken, name, "\(label), \(value)")
+                        }
+                    }
+                }
+            }
+        }
+
         /// 2048 x 2048 is 1,024 tiles of 64 x 64, enough for an Ultra part too.
         func testQmmTile64KernelNamesItsRoute() throws {
             // The core's Apple6 test (`Device::is_apple6()`).
