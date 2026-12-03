@@ -123,6 +123,72 @@
             mlx_set_quantized_row_stride(enabled ? 1 : 0)
         }
 
+        /// The version of the eval level order the core carries
+        /// (`mlx::core::kEvalLevelOrderVersion`); 0 when it carries none.
+        ///
+        /// - 1: under ``setEvalLevelOrder(_:)`` or ``evalLevelOrderEnvironmentKey`` set to `1`
+        ///   (off by default), an eval encodes its arrays by launch level (the number of kernel
+        ///   launches on an array's longest path to the eval's outputs) instead of in the
+        ///   breadth-first order of the graph's nodes, so launches that do not depend on each
+        ///   other share a barrier epoch even when their chains hold different numbers of
+        ///   reshapes, slices and other launch-free nodes. Both are topological orders of one
+        ///   graph, so every value keeps its bits; ``GPUCounters/encoderSnapshot()`` counts the
+        ///   barriers (numen-tech/gemma4-qat#1999).
+        ///
+        /// Constant for a build.
+        public static var evalLevelOrderVersion: Int {
+            Int(mlx_eval_level_order_version())
+        }
+
+        /// Turns the eval level order on or off for the process without touching the
+        /// environment (a host that switches it per model load, as ``setQmvMMA(_:)``).
+        /// ``evalLevelOrderEnvironmentKey``, when set at the first eval, decides alone. A no-op
+        /// below ``evalLevelOrderVersion`` 1.
+        public static func setEvalLevelOrder(_ enabled: Bool) {
+            guard evalLevelOrderVersion >= 1 else { return }
+            mlx_set_eval_level_order(enabled ? 1 : 0)
+        }
+
+        /// The version of the one-pack gather_qmv route the core carries
+        /// (`mlx::core::metal::kQmvGatherP1Version`); 0 when it carries none.
+        ///
+        /// - 1: under ``setQmvGatherP1(_:)`` or ``qmvGatherP1EnvironmentKey`` set to `1` (off by
+        ///   default), an indexed `gatherQuantizedMM` of an mxfp4, nvfp4 or mxfp8 matrix that
+        ///   takes the slow vector kernel (an input width off the fast kernel's alignment, a
+        ///   multiple of 512 at 4 bits and of 256 at 8 bits, such as a MoE expert stack 1,152
+        ///   wide) takes the kernel named
+        ///   `<mode>_gather_qmv_p1_…` instead: the same sums in the same order, one pack of the
+        ///   row per thread, without the general kernel's guarded loads. The fast kernel's
+        ///   shapes, the affine modes and an output width that is not a multiple of 8 keep their
+        ///   kernels (numen-tech/gemma4-qat#1999).
+        ///
+        /// Constant for a build.
+        public static var qmvGatherP1Version: Int {
+            Int(mlx_qmv_gather_p1_version())
+        }
+
+        /// Turns the one-pack gather_qmv route on or off for the process without touching the
+        /// environment. ``qmvGatherP1EnvironmentKey``, when set, decides alone. A no-op below
+        /// ``qmvGatherP1Version`` 1.
+        public static func setQmvGatherP1(_ enabled: Bool) {
+            guard qmvGatherP1Version >= 1 else { return }
+            mlx_set_qmv_gather_p1(enabled ? 1 : 0)
+        }
+
+        /// The version of the eval back-pressure switch the core carries
+        /// (`mlx::core::kMaxActiveTasksEnvVersion`); 0 when it carries none.
+        ///
+        /// - 1: ``maxActiveTasksEnvironmentKey``, read once at the first eval, replaces the 10
+        ///   GPU tasks (command buffers) in flight above which an eval commits its open streams
+        ///   and blocks until one completes. Unset, nothing changes. The limit bounds the
+        ///   temporaries in-flight buffers keep alive; the memory limit still applies above it
+        ///   (numen-tech/gemma4-qat#2311).
+        ///
+        /// Constant for a build.
+        public static var maxActiveTasksEnvVersion: Int {
+            Int(mlx_max_active_tasks_env_version())
+        }
+
         /// The version of the implied-bias gather kernels the core carries
         /// (`mlx::core::metal::kGatherImpliedBiasVersion`); 0 when it carries none.
         ///
@@ -241,6 +307,11 @@
         public static var qmvMMADevice: Bool { false }
         public static var quantizedRowStrideVersion: Int { 0 }
         public static func setQuantizedRowStride(_ enabled: Bool) {}
+        public static var evalLevelOrderVersion: Int { 0 }
+        public static func setEvalLevelOrder(_ enabled: Bool) {}
+        public static var qmvGatherP1Version: Int { 0 }
+        public static func setQmvGatherP1(_ enabled: Bool) {}
+        public static var maxActiveTasksEnvVersion: Int { 0 }
         public static var residencyWiredBytes: Int { 0 }
         public static var residencySetsAvailable: Bool { false }
         public static var isNAXAvailable: Bool { false }
@@ -275,4 +346,16 @@ extension GPUFamilyRoute {
     /// ``setQuantizedRowStride(_:)`` says (``quantizedRowStrideVersion`` >= 1); the core reads it
     /// only for a call that would otherwise copy.
     public static let quantizedRowStrideEnvironmentKey = "MLX_QMM_ROW_STRIDE"
+    /// `1` turns the eval level order on and any other value off, whatever
+    /// ``setEvalLevelOrder(_:)`` says (``evalLevelOrderVersion`` >= 1); the core reads it once, at
+    /// the first eval.
+    public static let evalLevelOrderEnvironmentKey = "MLX_EVAL_LEVEL_ORDER"
+    /// `1` turns the one-pack gather_qmv route on and any other value off, whatever
+    /// ``setQmvGatherP1(_:)`` says (``qmvGatherP1Version`` >= 1); the core reads it on every call
+    /// that could take the route.
+    public static let qmvGatherP1EnvironmentKey = "MLX_QMV_GATHER_P1"
+    /// The number of GPU tasks in flight above which an eval commits and waits
+    /// (``maxActiveTasksEnvVersion`` >= 1); the core reads it once, at the first eval, so set it
+    /// in the launch environment. Unset: 10.
+    public static let maxActiveTasksEnvironmentKey = "MLX_MAX_ACTIVE_TASKS"
 }

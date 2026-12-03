@@ -520,6 +520,124 @@
             }
         }
 
+        func testVendoredCoreCarriesTheEvalLevelOrderAndTheOnePackGatherRoute() {
+            XCTAssertGreaterThanOrEqual(GPUFamilyRoute.evalLevelOrderVersion, 1)
+            XCTAssertEqual(GPUFamilyRoute.evalLevelOrderEnvironmentKey, "MLX_EVAL_LEVEL_ORDER")
+            XCTAssertGreaterThanOrEqual(GPUFamilyRoute.qmvGatherP1Version, 1)
+            XCTAssertEqual(GPUFamilyRoute.qmvGatherP1EnvironmentKey, "MLX_QMV_GATHER_P1")
+            XCTAssertGreaterThanOrEqual(GPUFamilyRoute.maxActiveTasksEnvVersion, 1)
+            XCTAssertEqual(GPUFamilyRoute.maxActiveTasksEnvironmentKey, "MLX_MAX_ACTIVE_TASKS")
+        }
+
+        /// Two chains of six launches from one input, one of them with two launch-free nodes
+        /// after every launch (three times as many graph nodes deep), then their sum. Under
+        /// ``GPUFamilyRoute/setEvalLevelOrder(_:)`` the six levels of sin and cos are encoded
+        /// side by side: six barriers, one between two levels, fewer than the stock order's, and
+        /// the same bits (numen-tech/gemma4-qat#1999).
+        func testEvalLevelOrderEncodesLaunchesLevelByLevel() throws {
+            try XCTSkipIf(
+                ProcessInfo.processInfo.environment[GPUFamilyRoute.evalLevelOrderEnvironmentKey]
+                    != nil, "the variable decides alone: there are no two arms to compare")
+            defer { GPUFamilyRoute.setEvalLevelOrder(false) }
+            let x = MLXRandom.normal([32, 32], key: MLXRandom.key(1999))
+            eval(x)
+            func run(_ on: Bool) -> (bits: [UInt32], barriers: UInt64) {
+                var a = x
+                var b = x
+                for _ in 0 ..< 6 {
+                    a = sin(a, stream: .gpu)
+                    b = cos(b, stream: .gpu).expandedDimensions(axis: 0).squeezed(axis: 0)
+                }
+                let y = a + b
+                Stream.defaultStream(.gpu).synchronize()
+                GPUFamilyRoute.setEvalLevelOrder(on)
+                let before = GPUCounters.encoderSnapshot().barriers
+                eval(y)
+                let barriers = GPUCounters.encoderSnapshot().barriers - before
+                GPUFamilyRoute.setEvalLevelOrder(false)
+                return (y.asArray(Float.self).map(\.bitPattern), barriers)
+            }
+            let off = run(false)
+            let on = run(true)
+            XCTAssertEqual(on.barriers, 6)
+            XCTAssertGreaterThan(off.barriers, on.barriers)
+            XCTAssertEqual(on.bits, off.bits)
+        }
+
+        /// Under ``GPUFamilyRoute/setQmvGatherP1(_:)`` an indexed gather of an mxfp4, nvfp4 or
+        /// mxfp8 matrix whose input width is off the fast kernel's alignment (a multiple of 512
+        /// at 4 bits, of 256 at 8 bits) takes the one-pack kernel and gives the bit patterns of
+        /// the slow kernel it replaces, at widths with and without a tail pack, sorted and
+        /// unsorted, fp16 and bf16; an aligned width keeps the fast kernel and an affine matrix
+        /// its own (numen-tech/gemma4-qat#1999).
+        func testQmvGatherP1GivesTheSlowKernelsBits() throws {
+            let key = GPUFamilyRoute.qmvGatherP1EnvironmentKey
+            let saved = ProcessInfo.processInfo.environment[key]
+            unsetenv(key)
+            defer {
+                GPUFamilyRoute.setQmvGatherP1(false)
+                if let saved { setenv(key, saved, 1) }
+            }
+            let (experts, n) = (6, 48)
+            func gather(
+                _ on: Bool, _ x: MLXArray, _ q: (wq: MLXArray, scales: MLXArray, biases: MLXArray?),
+                _ idx: MLXArray, mode: QuantizationMode, groupSize: Int, bits: Int, sorted: Bool
+            ) -> (bits: [UInt16], kernels: [String]) {
+                GPUFamilyRoute.setQmvGatherP1(on)
+                let (y, kernels) = GPUFamilyRoute.traceKernels { () -> MLXArray in
+                    let y = gatherQuantizedMM(
+                        x, q.wq, scales: q.scales, biases: q.biases, rhsIndices: idx,
+                        groupSize: groupSize, bits: bits, mode: mode, sortedIndices: sorted,
+                        stream: .gpu)
+                    eval(y)
+                    return y
+                }
+                // fp16 and bf16 are both 16 bits wide.
+                return (y.asType(.float16).asArray(Float16.self).map(\.bitPattern), kernels)
+            }
+            var taken = 0
+            for (mode, groupSize, bits) in [
+                (QuantizationMode.mxfp4, 32, 4), (.nvfp4, 16, 4), (.mxfp8, 32, 8),
+            ] {
+                for k in [32, 96, 480, 544, 1152, 2304, 1024] {
+                    let w = MLXRandom.normal([experts, n, k], key: MLXRandom.key(UInt64(k)))
+                    let q = quantized(w, groupSize: groupSize, bits: bits, mode: mode, stream: .gpu)
+                    eval(q.wq, q.scales)
+                    for (dtype, sorted) in [(DType.float16, false), (.bfloat16, true)] {
+                        let x = MLXRandom.normal([5, 1, k], key: MLXRandom.key(UInt64(k + 1)))
+                            .asType(dtype)
+                        let idx = MLXArray([0, 2, 2, 3, 5].map { UInt32($0) })
+                        eval(x, idx)
+                        let off = gather(
+                            false, x, q, idx, mode: mode, groupSize: groupSize, bits: bits,
+                            sorted: sorted)
+                        let on = gather(
+                            true, x, q, idx, mode: mode, groupSize: groupSize, bits: bits,
+                            sorted: sorted)
+                        let label = "\(mode) K \(k) \(dtype) sorted \(sorted)"
+                        XCTAssertEqual(on.bits, off.bits, label)
+                        let slow = off.kernels.contains {
+                            $0.contains("_gather_qmv_") && !$0.contains("_gather_qmv_fast_")
+                        }
+                        XCTAssertEqual(
+                            on.kernels.contains { $0.contains("_gather_qmv_p1_") }, slow,
+                            "\(label): \(off.kernels) -> \(on.kernels)")
+                        XCTAssertFalse(
+                            off.kernels.contains { $0.contains("_gather_qmv_p1_") }, label)
+                        taken += slow ? 1 : 0
+                    }
+                }
+            }
+            XCTAssertGreaterThan(taken, 0, "no case took the slow vector kernel")
+            // An affine gather keeps its kernels.
+            let w = MLXRandom.normal([experts, n, 96], key: MLXRandom.key(7))
+            let q = quantized(w, groupSize: 32, bits: 4, stream: .gpu)
+            let x = MLXRandom.normal([5, 1, 96], key: MLXRandom.key(8)).asType(.float16)
+            let idx = MLXArray([0, 2, 2, 3, 5].map { UInt32($0) })
+            let on = gather(true, x, q, idx, mode: .affine, groupSize: 32, bits: 4, sorted: false)
+            XCTAssertFalse(on.kernels.contains { $0.contains("_gather_qmv_p1_") }, "\(on.kernels)")
+        }
+
         /// In a process started with `MLX_DISABLE_NAX=1` the core takes no NAX kernel. Skips
         /// otherwise: the core reads the variable once, so a test cannot set it after another
         /// test has run a GPU op.

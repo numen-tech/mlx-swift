@@ -40,8 +40,19 @@ void mlx_counters_snapshot(
     uint64_t* syncs,
     uint64_t* waits);
 
-/** Zero all four counters (only while no eval is in flight). */
+/** Zero every counter (only while no eval is in flight). */
 void mlx_counters_reset(void);
+
+/**
+ * Two more of the same counters, under the same rules: `barriers`, the memory
+ * barriers the compute encoders inserted (one where a dispatch reads or writes
+ * what an earlier dispatch of its encoder wrote or read, so the runs between
+ * them are what the GPU may execute concurrently), and `encoders`, the compute
+ * encoders begun. Both read 0 below `mlx_eval_level_order_version() >= 1` and
+ * without Metal. Either out-parameter may be NULL. Not part of mlx-c
+ * (numen-tech/gemma4-qat#1999).
+ */
+void mlx_counters_encoder_snapshot(uint64_t* barriers, uint64_t* encoders);
 
 /**
  * The version of the Apple6 (A13) MMA-free route the vendored numen-tech/mlx
@@ -173,6 +184,65 @@ int mlx_quantized_row_stride_version(void);
  * part of mlx-c.
  */
 void mlx_set_quantized_row_stride(int enabled);
+
+/**
+ * The version of the eval level order the vendored numen-tech/mlx core carries
+ * (`mlx::core::kEvalLevelOrderVersion`, transforms.h), 0 if it carries none.
+ * 1: under `mlx_set_eval_level_order(1)` or `MLX_EVAL_LEVEL_ORDER=1` (off by
+ * default) an eval encodes its arrays by launch level (the number of kernel
+ * launches on an array's longest path to the eval's outputs) instead of in the
+ * breadth-first order of the graph's nodes, so launches that do not depend on
+ * each other share a barrier epoch even when the chains they sit on hold
+ * different numbers of reshapes, slices and other launch-free nodes. Every
+ * order is a topological order of the same graph, so the values are the same
+ * bits (numen-tech/gemma4-qat#1999). Constant per build. Not part of mlx-c.
+ */
+int mlx_eval_level_order_version(void);
+
+/**
+ * `mlx::core::set_eval_level_order(enabled != 0)`: turns the eval level order
+ * on or off for the process without touching the environment.
+ * `MLX_EVAL_LEVEL_ORDER`, when set at the first eval, decides alone (`1` on,
+ * anything else off). Needs `mlx_eval_level_order_version() >= 1`. Not part of
+ * mlx-c.
+ */
+void mlx_set_eval_level_order(int enabled);
+
+/**
+ * The version of the one-pack gather_qmv route the vendored numen-tech/mlx core
+ * carries (`mlx::core::metal::kQmvGatherP1Version`, device.h), 0 if it carries
+ * none. 1: under `mlx_set_qmv_gather_p1(1)` or `MLX_QMV_GATHER_P1=1` (off by
+ * default) an indexed `mlx_gather_qmm` of an mxfp4, nvfp4 or mxfp8 matrix that
+ * takes the slow vector kernel (`<mode>_gather_qmv_…`: an input width off the
+ * fast kernel's alignment, a multiple of 512 at 4 bits and of 256 at 8 bits,
+ * such as a MoE expert stack 1,152 wide) takes `<mode>_gather_qmv_p1_…`
+ * instead: the same sums in the same order, one pack of the row per thread,
+ * without the guarded loads of the general kernel. The fast kernel's shapes,
+ * the affine modes and an output width that is not a multiple of 8 are
+ * untouched (numen-tech/gemma4-qat#1999). Constant per build. Not part of
+ * mlx-c.
+ */
+int mlx_qmv_gather_p1_version(void);
+
+/**
+ * `mlx::core::metal::set_qmv_gather_p1(enabled != 0)`: turns the one-pack
+ * gather_qmv route on or off for the process without touching the environment.
+ * `MLX_QMV_GATHER_P1`, when set, decides alone (`1` on, anything else off).
+ * Needs `mlx_qmv_gather_p1_version() >= 1`. Not part of mlx-c.
+ */
+void mlx_set_qmv_gather_p1(int enabled);
+
+/**
+ * The version of the eval back-pressure switch the vendored numen-tech/mlx
+ * core carries (`mlx::core::kMaxActiveTasksEnvVersion`, transforms.h), 0 if it
+ * carries none. 1: `MLX_MAX_ACTIVE_TASKS`, read once at the first eval,
+ * replaces the 10 GPU tasks (command buffers) in flight above which an eval
+ * commits its open streams and blocks until one completes; unset, nothing
+ * changes. The limit bounds the temporaries in-flight buffers keep alive, and
+ * the memory limit still applies above it (numen-tech/gemma4-qat#2311).
+ * Constant per build. Not part of mlx-c.
+ */
+int mlx_max_active_tasks_env_version(void);
 
 /**
  * `mlx_array_new_data_managed_payload` (mlx-c) through

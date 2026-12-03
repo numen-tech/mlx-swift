@@ -74,9 +74,23 @@
             return Snapshot(dispatches: dispatches, commits: commits, syncs: syncs, waits: waits)
         }
 
-        /// Zero all four counters (only while no eval is in flight).
+        /// Zero every counter, ``encoderSnapshot()``'s two included (only while no eval is in
+        /// flight).
         public static func reset() {
             mlx_counters_reset()
+        }
+
+        /// Two more counters under the same rules as ``snapshot()``: `barriers`, the memory
+        /// barriers the compute encoders inserted (one where a dispatch reads or writes what an
+        /// earlier dispatch of its encoder wrote or read; the runs between them are what the GPU
+        /// may execute concurrently), and `encoders`, the compute encoders begun. Both read 0
+        /// below ``GPUFamilyRoute/evalLevelOrderVersion`` 1 and without Metal
+        /// (numen-tech/gemma4-qat#1999).
+        public static func encoderSnapshot() -> (barriers: UInt64, encoders: UInt64) {
+            var barriers: UInt64 = 0
+            var encoders: UInt64 = 0
+            mlx_counters_encoder_snapshot(&barriers, &encoders)
+            return (barriers, encoders)
         }
     }
 

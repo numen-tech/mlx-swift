@@ -9,6 +9,7 @@
 #include "mlx/backend/metal/metal.h"
 #include "mlx/c/error.h"
 #include "mlx/c/private/mlx.h"
+#include "mlx/transforms.h"
 
 extern "C" void mlx_counters_snapshot(
     uint64_t* dispatches,
@@ -32,6 +33,18 @@ extern "C" void mlx_counters_snapshot(
 
 extern "C" void mlx_counters_reset(void) {
   mlx::core::metal::reset();
+}
+
+extern "C" void mlx_counters_encoder_snapshot(
+    uint64_t* barriers,
+    uint64_t* encoders) {
+  auto c = mlx::core::metal::counters();
+  if (barriers) {
+    *barriers = c.barriers;
+  }
+  if (encoders) {
+    *encoders = c.encoders;
+  }
 }
 
 extern "C" int mlx_apple6_route_version(void) {
@@ -128,6 +141,26 @@ extern "C" int mlx_quantized_row_stride_version(void) {
 
 extern "C" void mlx_set_quantized_row_stride(int enabled) {
   mlx::core::metal::set_quantized_row_stride(enabled != 0);
+}
+
+extern "C" int mlx_eval_level_order_version(void) {
+  return mlx::core::kEvalLevelOrderVersion;
+}
+
+extern "C" void mlx_set_eval_level_order(int enabled) {
+  mlx::core::set_eval_level_order(enabled != 0);
+}
+
+extern "C" int mlx_qmv_gather_p1_version(void) {
+  return mlx::core::metal::kQmvGatherP1Version;
+}
+
+extern "C" void mlx_set_qmv_gather_p1(int enabled) {
+  mlx::core::metal::set_qmv_gather_p1(enabled != 0);
+}
+
+extern "C" int mlx_max_active_tasks_env_version(void) {
+  return mlx::core::kMaxActiveTasksEnvVersion;
 }
 
 extern "C" void mlx_kernel_trace_start(void) {
