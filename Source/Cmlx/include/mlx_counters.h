@@ -118,6 +118,18 @@ int mlx_qmv_mma_version(void);
 int mlx_gather_implied_bias_version(void);
 
 /**
+ * The version of the row-tile switch of the NAX sorted gather the vendored
+ * numen-tech/mlx core carries
+ * (`mlx::core::metal::kGatherQmmTile64MinRowsVersion`, device.h), 0 if it
+ * carries none. 1: `MLX_GATHER_QMM_TILE64_MIN_ROWS=<n>`, a whole number from 1
+ * to 65536 read on every call, makes a sorted `mlx_gather_qmm` on a GPU with
+ * NAX take its 64-row tile from n rows per expert instead of from 64; the bits
+ * do not depend on the tile. Unset, nothing changes
+ * (numen-tech/gemma4-qat#2434). Constant per build. Not part of mlx-c.
+ */
+int mlx_gather_qmm_tile64_min_rows_version(void);
+
+/**
  * The version of the head-dim-512 prefill route the vendored numen-tech/mlx
  * core carries (`mlx::core::metal::kSdpaD512PrefillVersion`, device.h), 0 if
  * it carries none. 1: `mlx_set_sdpa_d512_prefill(1)` (off by default) lets a

@@ -208,6 +208,20 @@
             Int(mlx_gather_implied_bias_version())
         }
 
+        /// The version of the row-tile switch of the NAX sorted gather the vendored core carries
+        /// (`mlx::core::metal::kGatherQmmTile64MinRowsVersion`); 0 when it carries none.
+        ///
+        /// - 1: ``gatherQmmTile64MinRowsEnvironmentKey`` set to a whole number `n` from 1 to 65536
+        ///   makes a sorted `gatherQuantizedMM` on a GPU with NAX take its 64-row tile (kernel
+        ///   names with `_bm_64_`) from `n` rows per expert instead of from 64, and the 32-row
+        ///   tile (`_bm_32_`) below `n`. The bits do not depend on the tile. Unset, nothing
+        ///   changes (numen-tech/gemma4-qat#2434).
+        ///
+        /// Constant for a build.
+        public static var gatherQmmTile64MinRowsVersion: Int {
+            Int(mlx_gather_qmm_tile64_min_rows_version())
+        }
+
         /// The version of the head-dim-512 prefill route the core carries
         /// (`mlx::core::metal::kSdpaD512PrefillVersion`); 0 when it carries none.
         ///
@@ -300,6 +314,7 @@
         public static var nonResidentNoCopyVersion: Int { 0 }
         public static var qmvMMAVersion: Int { 0 }
         public static var gatherImpliedBiasVersion: Int { 0 }
+        public static var gatherQmmTile64MinRowsVersion: Int { 0 }
         public static var sdpaD512PrefillVersion: Int { 0 }
         public static func setSDPAD512Prefill(_ enabled: Bool) {}
         public static var sdpaD512Prefill: Bool { false }
@@ -338,6 +353,11 @@ extension GPUFamilyRoute {
     /// `1` turns on the 64 x 64 affine qmm tiles on a GPU without NAX (kernel names end
     /// `_bm_64_bn_64`); the core reads it on every call. No version constant reports it.
     public static let qmmTile64EnvironmentKey = "MLX_QMM_TILE64"
+    /// A whole number `n` from 1 to 65536: the rows per expert from which a sorted
+    /// `gatherQuantizedMM` on a GPU with NAX takes its 64-row tile
+    /// (``gatherQmmTile64MinRowsVersion`` >= 1). Unset, or any other value, it is 64. The core
+    /// reads it on every call. No setter: the environment decides.
+    public static let gatherQmmTile64MinRowsEnvironmentKey = "MLX_GATHER_QMM_TILE64_MIN_ROWS"
     /// `1` turns on the affine qmv_mma route on a GPU without NAX (kernel names start
     /// `affine_qmv_mma_`; ``qmvMMAVersion`` >= 1), never cached; a host that switches the route
     /// at run time uses ``setQmvMMA(_:)`` instead.

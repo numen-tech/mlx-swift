@@ -71,6 +71,10 @@ extern "C" int mlx_gather_implied_bias_version(void) {
   return mlx::core::metal::kGatherImpliedBiasVersion;
 }
 
+extern "C" int mlx_gather_qmm_tile64_min_rows_version(void) {
+  return mlx::core::metal::kGatherQmmTile64MinRowsVersion;
+}
+
 extern "C" int mlx_sdpa_d512_prefill_version(void) {
   return mlx::core::metal::kSdpaD512PrefillVersion;
 }
