@@ -341,6 +341,12 @@ let cmlx = Target.target(
         .headerSearchPath("fmt/include"),
         .define("MLX_VERSION", to: "\"0.32.4\""),
         .disableWarning("shorten-64-to-32"),
+        // Test-time speed (gemma4-qat #2639): a Debug build compiles the MLX core optimized and with
+        // libc++'s fast hardening instead of Xcode's Debug defaults (-O0 + debug hardening, whose
+        // O(n) container invariant checks run inside every graph build). Release is unchanged.
+        .unsafeFlags(
+            ["-O2", "-U_LIBCPP_HARDENING_MODE", "-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST"],
+            .when(configuration: .debug)),
     ],
     linkerSettings: linkerSettings,
     plugins: cudaBuildPlugins,
