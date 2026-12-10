@@ -19,6 +19,10 @@
     ///   (`affine_qgemm_simt`), full attention of any query length through `sdpa_vector`, dense
     ///   matmul of up to 64 rows (numen-tech/gemma4-qat#991). A caller feeds prefill chunks wider
     ///   than 8 rows only when the version is `>= 2`.
+    /// - 3: the same shapes; unmasked full attention of 65 query rows or more runs on the SIMT
+    ///   kernels (`sdpa_simt`) in place of `sdpa_vector`, about 11x faster on an A13 at 2,160
+    ///   rows (numen-tech/gemma4-qat#2821). `MLX_APPLE6_SDPA_SIMT=0` puts it back on
+    ///   `sdpa_vector`. A caller that runs a vision tower on an A13 requires `>= 3`.
     ///
     /// Constant for a build: the value of `mlx::core::metal::kApple6RouteVersion` the core was
     /// compiled with, read through the Cmlx `mlx_apple6_route_version()` shim (mlx-c is not

@@ -21,6 +21,12 @@
             XCTAssertGreaterThanOrEqual(GPUFamilyRoute.apple6MMAFreeVersion, 2)
         }
 
+        /// The vendored core carries route version 3 (`sdpa_simt` for long unmasked attention,
+        /// numen-tech/gemma4-qat#2821), so a package that gates an A13 vision tower on it opens it.
+        func testVendoredCoreCarriesTheApple6RouteVersion3() {
+            XCTAssertGreaterThanOrEqual(GPUFamilyRoute.apple6MMAFreeVersion, 3)
+        }
+
         /// The vendored core carries the NAX kill switch (numen-tech/gemma4-qat#1085), so a
         /// package that sets `MLX_DISABLE_NAX` for an unverified GPU generation gets the effect.
         func testVendoredCoreCarriesTheNAXKillSwitch() {
