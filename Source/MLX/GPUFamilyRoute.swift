@@ -80,9 +80,26 @@
         ///   shapes upstream's rule takes (numen-tech/gemma4-qat#1701).
         /// - 2: ``setQmvMMA(_:)`` and ``qmvMMADevice``; the environment is read only by a call that
         ///   passes every shape test.
+        /// - 3: the kernel is mlx core v0.32.5's (the same bits at 4 and 8 bits);
+        ///   ``qmvMMAEnvironmentKey`` set to `2`, with the flag off, takes upstream's whole rule
+        ///   instead (``upstreamRoutesVersion``). The flag and `1` route as at version 2.
         ///
         /// Constant for a build.
         public static var qmvMMAVersion: Int { Int(mlx_qmv_mma_version()) }
+
+        /// The version of the set of upstream routes the core carries off by default
+        /// (`mlx::core::metal::kUpstreamRoutesVersion`); 0 when it carries none.
+        ///
+        /// - 1 (the mlx core v0.32.5 sync, numen-tech/gemma4-qat#1696): ``qmvMMAEnvironmentKey``
+        ///   set to `2` (upstream's qmv_mma / qmv_nax rule for affine and fp modes),
+        ///   ``qmmNAXStagedEnvironmentKey`` (the staged NAX qmm, the NAX split-K kernel and the
+        ///   mid-row NAX qmm) and ``sdpaSplitEnvironmentKey`` (`sdpa_split`). The core reads each
+        ///   on every call that passes the route's shape tests. Each one sends a call to another
+        ///   kernel than the default route's, so it changes the result's low bits: a host that
+        ///   sets one must key what it persists on it.
+        ///
+        /// Constant for a build.
+        public static var upstreamRoutesVersion: Int { Int(mlx_upstream_routes_version()) }
 
         /// Turns the affine qmv_mma route on or off for the process, as ``qmvMMAEnvironmentKey``
         /// set to `1` does, without touching the environment: a host that switches it per model
@@ -317,6 +334,7 @@
         public static var qmmSplitKNAXVersion: Int { 0 }
         public static var nonResidentNoCopyVersion: Int { 0 }
         public static var qmvMMAVersion: Int { 0 }
+        public static var upstreamRoutesVersion: Int { 0 }
         public static var gatherImpliedBiasVersion: Int { 0 }
         public static var gatherQmmTile64MinRowsVersion: Int { 0 }
         public static var sdpaD512PrefillVersion: Int { 0 }
@@ -364,8 +382,17 @@ extension GPUFamilyRoute {
     public static let gatherQmmTile64MinRowsEnvironmentKey = "MLX_GATHER_QMM_TILE64_MIN_ROWS"
     /// `1` turns on the affine qmv_mma route on a GPU without NAX (kernel names start
     /// `affine_qmv_mma_`; ``qmvMMAVersion`` >= 1), never cached; a host that switches the route
-    /// at run time uses ``setQmvMMA(_:)`` instead.
+    /// at run time uses ``setQmvMMA(_:)`` instead. `2`, with the flag off, takes upstream's whole
+    /// qmv_mma / qmv_nax rule instead (``upstreamRoutesVersion`` >= 1).
     public static let qmvMMAEnvironmentKey = "MLX_QMV_MMA"
+    /// `1` takes upstream's NAX qmm routes of mlx core v0.32.5 (the staged kernel, the NAX
+    /// split-K kernel, the mid-row NAX qmm) in place of the fork's; off by default, read on
+    /// every call that could take one (``upstreamRoutesVersion`` >= 1).
+    public static let qmmNAXStagedEnvironmentKey = "MLX_QMM_NAX_STAGED"
+    /// `1` takes upstream's `sdpa_split` kernels for a query of up to 8 tokens whose heads stack
+    /// to 33 to 128 rows per KV head; off by default, read on every call that could take them
+    /// (``upstreamRoutesVersion`` >= 1).
+    public static let sdpaSplitEnvironmentKey = "MLX_SDPA_SPLIT"
     /// `1` turns the quantized-matmul row-stride route on and any other value off, whatever
     /// ``setQuantizedRowStride(_:)`` says (``quantizedRowStrideVersion`` >= 1); the core reads it
     /// only for a call that would otherwise copy.

@@ -339,7 +339,7 @@ let cmlx = Target.target(
         .headerSearchPath("mlx-c"),
         .headerSearchPath("json/single_include/nlohmann"),
         .headerSearchPath("fmt/include"),
-        .define("MLX_VERSION", to: "\"0.32.4\""),
+        .define("MLX_VERSION", to: "\"0.32.5\""),
         .disableWarning("shorten-64-to-32"),
         // Test-time speed (gemma4-qat #2639): a Debug build compiles the MLX core optimized and with
         // libc++'s fast hardening instead of Xcode's Debug defaults (-O0 + debug hardening, whose
