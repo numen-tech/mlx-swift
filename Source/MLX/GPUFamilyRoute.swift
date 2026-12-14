@@ -97,6 +97,8 @@
         ///   on every call that passes the route's shape tests. Each one sends a call to another
         ///   kernel than the default route's, so it changes the result's low bits: a host that
         ///   sets one must key what it persists on it.
+        /// - 2: ``sdpaNAXFusedEnvironmentKey`` (ml-explore/mlx#4893's two fused attention rules
+        ///   on NAX GPUs, off by default: numen-tech/gemma4-qat#2961).
         ///
         /// Constant for a build.
         public static var upstreamRoutesVersion: Int { Int(mlx_upstream_routes_version()) }
@@ -393,6 +395,13 @@ extension GPUFamilyRoute {
     /// to 33 to 128 rows per KV head; off by default, read on every call that could take them
     /// (``upstreamRoutesVersion`` >= 1).
     public static let sdpaSplitEnvironmentKey = "MLX_SDPA_SPLIT"
+    /// `1` takes ml-explore/mlx#4893's two fused attention rules of mlx core v0.32.5 on a NAX GPU
+    /// other than generation 19: head dim 256 in half precision takes the fused d-split kernel from
+    /// 512 query rows (was 1,024), and head dim 512 at 1,024 rows or more takes its fused kernel
+    /// with an array mask too (was causal only). Off by default, because the first changes a
+    /// greedy output of Gemma 4 E2B on the M5 iPad (numen-tech/gemma4-qat#2961); read when an
+    /// attention op is built (``upstreamRoutesVersion`` >= 2).
+    public static let sdpaNAXFusedEnvironmentKey = "MLX_SDPA_NAX_FUSED"
     /// `1` turns the quantized-matmul row-stride route on and any other value off, whatever
     /// ``setQuantizedRowStride(_:)`` says (``quantizedRowStrideVersion`` >= 1); the core reads it
     /// only for a call that would otherwise copy.

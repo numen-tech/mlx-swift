@@ -254,7 +254,8 @@
         /// behind their switches (numen-tech/gemma4-qat#1696). `sdpa_split` runs on every GPU but
         /// Apple6: 5 query tokens x 8 query heads per KV head stack to 40 rows.
         func testUpstreamRoutesAreOffUntilTheirSwitch() throws {
-            XCTAssertGreaterThanOrEqual(GPUFamilyRoute.upstreamRoutesVersion, 1)
+            XCTAssertGreaterThanOrEqual(GPUFamilyRoute.upstreamRoutesVersion, 2)
+            XCTAssertEqual(GPUFamilyRoute.sdpaNAXFusedEnvironmentKey, "MLX_SDPA_NAX_FUSED")
             XCTAssertGreaterThanOrEqual(GPUFamilyRoute.qmvMMAVersion, 3)
             XCTAssertEqual(GPUFamilyRoute.qmmNAXStagedEnvironmentKey, "MLX_QMM_NAX_STAGED")
             let key = GPUFamilyRoute.sdpaSplitEnvironmentKey
