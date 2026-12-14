@@ -239,7 +239,9 @@
                 if on { setenv(key, "1", 1) } else { unsetenv(key) }
                 let (y, taken) = run()
                 XCTAssertFalse(taken.isEmpty, "on = \(on)")
-                let tile64 = taken.contains { $0.contains("_bm_64_bn_64") }
+                // The SIMD kernel's tile: the NAX qmm names a 64-row tile of its own
+                // (`_qmm_t_nax_..._bm_64_bn_64_wm_2_wn_2`, ml-explore/mlx#4741).
+                let tile64 = taken.contains { !$0.contains("_nax") && $0.contains("_bm_64_bn_64") }
                 XCTAssertEqual(tile64, on && !nax, "on = \(on): \(taken)")
                 let error = abs(y.asType(.float32) - reference).max().item(Float.self)
                 let scale = abs(reference).max().item(Float.self)
