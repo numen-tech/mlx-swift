@@ -270,9 +270,6 @@ let noCudaCmlxExcludes = [
     ]
 #endif
 
-// The platforms whose Release build of Cmlx defines NDEBUG (numen-tech/gemma4-qat#2961).
-let appleNDEBUGPlatforms: [Platform] = [.macOS, .iOS, .tvOS, .visionOS, .watchOS, .macCatalyst]
-
 let cmlx = Target.target(
     name: "Cmlx",
     path: "Source/Cmlx",
@@ -336,7 +333,6 @@ let cmlx = Target.target(
         .headerSearchPath("mlx"),
         .headerSearchPath("mlx-c"),
         .headerSearchPath("mlx-generated/cuda"),
-        .define("NDEBUG", .when(platforms: appleNDEBUGPlatforms, configuration: .release)),
     ],
     cxxSettings: cxxSettings + [
         .headerSearchPath("mlx"),
@@ -344,12 +340,6 @@ let cmlx = Target.target(
         .headerSearchPath("json/single_include/nlohmann"),
         .headerSearchPath("fmt/include"),
         .define("MLX_VERSION", to: "\"0.32.5\""),
-        // A Release build defines NDEBUG (gemma4-qat#2961). SwiftPM does not: without it a shipping app
-        // compiled the core's asserts, the debug-time graph verification (ml-explore/mlx#4711, which the
-        // fork also puts behind MLX_VERIFY_GRAPH) and setEnableLogging(true) on JIT kernel libraries.
-        // Debug keeps them (the tests). Apple platforms only: the CUDA build preprocesses its .cu files in a
-        // step of its own that would not see it.
-        .define("NDEBUG", .when(platforms: appleNDEBUGPlatforms, configuration: .release)),
         .disableWarning("shorten-64-to-32"),
         // Test-time speed (gemma4-qat #2639): a Debug build compiles the MLX core optimized and with
         // libc++'s fast hardening instead of Xcode's Debug defaults (-O0 + debug hardening, whose
