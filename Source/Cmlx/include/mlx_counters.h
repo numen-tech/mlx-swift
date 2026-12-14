@@ -168,6 +168,19 @@ int mlx_sdpa_d512_prefill(void);
 void mlx_set_qmv_mma(int enabled);
 
 /**
+ * The version of the set of upstream routes the vendored numen-tech/mlx core
+ * carries off by default (`mlx::core::metal::kUpstreamRoutesVersion`,
+ * device.h), 0 if it carries none. 1 (the v0.32.5 sync,
+ * numen-tech/gemma4-qat#1696): `MLX_QMV_MMA=2` (upstream's whole qmv_mma /
+ * qmv_nax rule), `MLX_QMM_NAX_STAGED=1` (the staged NAX qmm, the NAX split-K
+ * kernel and the mid-row NAX qmm) and `MLX_SDPA_SPLIT=1` (sdpa_split), each
+ * read from the environment on every call that passes the route's shape
+ * tests. Each one changes the result's low bits. Constant per build. Not part
+ * of mlx-c.
+ */
+int mlx_upstream_routes_version(void);
+
+/**
  * `mlx::core::metal::qmv_mma_device()`: 1 when this GPU can take the affine
  * qmv_mma route at all (no NAX, not Apple6, not an Ultra), else 0. Needs
  * `mlx_qmv_mma_version() >= 2`. Not part of mlx-c.

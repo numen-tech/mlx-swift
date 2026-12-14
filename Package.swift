@@ -339,7 +339,7 @@ let cmlx = Target.target(
         .headerSearchPath("mlx-c"),
         .headerSearchPath("json/single_include/nlohmann"),
         .headerSearchPath("fmt/include"),
-        .define("MLX_VERSION", to: "\"0.32.4\""),
+        .define("MLX_VERSION", to: "\"0.32.5\""),
         .disableWarning("shorten-64-to-32"),
         // Test-time speed (gemma4-qat #2639): a Debug build compiles the MLX core optimized and with
         // libc++'s fast hardening instead of Xcode's Debug defaults (-O0 + debug hardening, whose
@@ -378,7 +378,12 @@ let package = Package(
             description:
                 "Builds the JACCL distributed backend (RDMA over Thunderbolt 5) on macOS. Disable it to leave the backend out of an app that does not run distributed MLX."
         ),
-        .default(enabledTraits: ["JACCL"]),
+        // Fork: off by default (upstream enables it). Nothing of ours runs distributed MLX, and
+        // with the trait on a macOS build carries the whole backend (its TCP side channel and a
+        // dlopen of librdma.dylib) into a sandboxed App Store app. Every dependent of this package
+        // shares one trait set, so the default is the only place that keeps it out; a consumer
+        // that wants it asks with `traits: ["JACCL"]`.
+        .default(enabledTraits: []),
     ],
     dependencies: [
         // for Complex type

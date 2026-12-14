@@ -67,6 +67,10 @@ extern "C" int mlx_qmv_mma_version(void) {
   return mlx::core::metal::kQmvMmaVersion;
 }
 
+extern "C" int mlx_upstream_routes_version(void) {
+  return mlx::core::metal::kUpstreamRoutesVersion;
+}
+
 extern "C" int mlx_gather_implied_bias_version(void) {
   return mlx::core::metal::kGatherImpliedBiasVersion;
 }

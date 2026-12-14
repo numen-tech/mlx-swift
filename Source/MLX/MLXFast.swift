@@ -147,6 +147,9 @@ public enum MLXFast {
     ///   - keys: keys with shape `[B, N_kv, T_kv, D]`
     ///   - values: values with shape `[B, N_kv, T_kv, D]`
     ///   - scale: scale for queries, typically `1 / sqrt(q.dim(-1))`
+    ///   - windowSize: size of the sliding window.  A
+    ///     query attends only to keys less than `windowSize` positions
+    ///     away. Use `-1` for no window. Must not be `0`
     ///   - mask: mask array
     ///   - sinks: optional array of attention sinks
     ///   - memoryEfficientThreshold: unused
@@ -154,7 +157,10 @@ public enum MLXFast {
     ///     can result in slower kernels in some case but can also reduce memory consumption
     ///   - stream: stream to evaluate on
     public static func scaledDotProductAttention(
-        queries: MLXArray, keys: MLXArray, values: MLXArray, scale: Float, mask: MLXArray?,
+        queries: MLXArray, keys: MLXArray, values: MLXArray,
+        scale: Float,
+        windowSize: Int = -1,
+        mask: MLXArray?,
         sinks: MLXArray? = nil,
         memoryEfficientThreshold: Int? = nil,
         forceFused: Bool = false,
@@ -165,6 +171,7 @@ public enum MLXFast {
         mlx_fast_scaled_dot_product_attention(
             &result,
             queries.ctx, keys.ctx, values.ctx, scale,
+            windowSize.int32,
             "", mask?.ctx ?? MLXArray.mlxNone.ctx,
             (sinks ?? .mlxNone).ctx,
             forceFused,
@@ -238,13 +245,18 @@ public enum MLXFast {
     ///   - keys: keys with shape `[B, N_kv, T_kv, D]`
     ///   - values: values with shape `[B, N_kv, T_kv, D]`
     ///   - scale: scale for queries, typically `1 / sqrt(q.dim(-1))`
+    ///   - windowSize: size of the sliding window.  A
+    ///     query attends only to keys less than `windowSize` positions
+    ///     away. Use `-1` for no window. Must not be `0`
     ///   - mask: a ``ScaledDotProductAttentionMaskMode``
     ///   - sinks: optional array of attention sinks
     ///   - forceFused: If `true` use a fused kernel regardless of the heuristic choice.  This
     ///     can result in slower kernels in some case but can also reduce memory consumption
     ///   - stream: stream to evaluate on
     public static func scaledDotProductAttention(
-        queries: MLXArray, keys: MLXArray, values: MLXArray, scale: Float,
+        queries: MLXArray, keys: MLXArray, values: MLXArray,
+        scale: Float,
+        windowSize: Int = -1,
         mask: ScaledDotProductAttentionMaskMode,
         sinks: MLXArray? = nil,
         forceFused: Bool = false,
@@ -255,6 +267,7 @@ public enum MLXFast {
         mlx_fast_scaled_dot_product_attention(
             &result,
             queries.ctx, keys.ctx, values.ctx, scale,
+            windowSize.int32,
             mask.mode, mask.mask?.ctx ?? MLXArray.mlxNone.ctx,
             (sinks ?? .mlxNone).ctx,
             forceFused,
@@ -269,16 +282,18 @@ public enum MLXFast {
     /// - Parameters:
     ///   - x: input array
     ///   - weight: A multiplicative weight to scale the result by. The `weight` should be one-dimensional
-    ///     with the same size as the last axis of `x`.
+    ///     with the same size as the last axis of `x`.  If not given no scaling will occur and the
+    ///     result will have the same dtype as `x`.
     ///   - eps: A small additive constant for numerical stability
     ///   - stream: stream or device to evaluate on
     public static func rmsNorm(
-        _ x: MLXArray, weight: MLXArray, eps: Float, stream: StreamOrDevice = .default
+        _ x: MLXArray, weight: MLXArray? = nil, eps: Float,
+        stream: StreamOrDevice = .default
     )
         -> MLXArray
     {
         var result = mlx_array_new()
-        mlx_fast_rms_norm(&result, x.ctx, weight.ctx, eps, stream.ctx)
+        mlx_fast_rms_norm(&result, x.ctx, (weight ?? .mlxNone).ctx, eps, stream.ctx)
         return MLXArray(result)
     }
 
@@ -414,12 +429,14 @@ public func scaledDotProductAttention(
 /// - Parameters:
 ///   - x: input array
 ///   - weight: A multiplicative weight to scale the result by. The `weight` should be one-dimensional
-///     with the same size as the last axis of `x`.
+///     with the same size as the last axis of `x`.  If not given no scaling will occur and the
+///     result will have the same dtype as `x`.
 ///   - eps: A small additive constant for numerical stability
 ///   - stream: stream or device to evaluate on
-public func rmsNorm(_ x: MLXArray, weight: MLXArray, eps: Float, stream: StreamOrDevice = .default)
-    -> MLXArray
-{
+public func rmsNorm(
+    _ x: MLXArray, weight: MLXArray? = nil, eps: Float,
+    stream: StreamOrDevice = .default
+) -> MLXArray {
     return MLXFast.rmsNorm(x, weight: weight, eps: eps, stream: stream)
 }
 

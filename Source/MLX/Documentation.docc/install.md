@@ -35,18 +35,18 @@ Xcode or `xcodebuild`.
 ## Package Traits
 
 `JACCL` builds the JACCL distributed backend (RDMA over Thunderbolt 5) on
-macOS. It is enabled by default. iOS, tvOS and visionOS never build it.
+macOS. iOS, tvOS and visionOS never build it.
 
-An app that does not run distributed MLX can leave the backend out of its
-binary by disabling the default traits:
+In this fork the trait is off by default (upstream enables it), so an app
+that does not run distributed MLX carries none of the backend. A package that
+needs it asks for it:
 
 ```swift
-.package(url: "https://github.com/ml-explore/mlx-swift", from: "0.33.0", traits: [])
+.package(url: "https://github.com/numen-tech/mlx-swift", branch: "prism", traits: ["JACCL"])
 ```
 
-SwiftPM enables the union of the traits that all dependents request. If another
-package in the graph depends on `mlx-swift` with the default traits, `JACCL`
-stays enabled.
+SwiftPM enables the union of the traits that all dependents request, so one
+dependent that asks for `JACCL` turns it on for the whole graph.
 
 ## Command Line Tools
 

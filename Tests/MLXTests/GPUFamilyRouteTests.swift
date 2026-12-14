@@ -239,13 +239,61 @@
                 if on { setenv(key, "1", 1) } else { unsetenv(key) }
                 let (y, taken) = run()
                 XCTAssertFalse(taken.isEmpty, "on = \(on)")
-                let tile64 = taken.contains { $0.contains("_bm_64_bn_64") }
+                // The SIMD kernel's tile: the NAX qmm names a 64-row tile of its own
+                // (`_qmm_t_nax_..._bm_64_bn_64_wm_2_wn_2`, ml-explore/mlx#4741).
+                let tile64 = taken.contains { !$0.contains("_nax") && $0.contains("_bm_64_bn_64") }
                 XCTAssertEqual(tile64, on && !nax, "on = \(on): \(taken)")
                 let error = abs(y.asType(.float32) - reference).max().item(Float.self)
                 let scale = abs(reference).max().item(Float.self)
                 XCTAssertLessThan(error / scale, 2e-3, "on = \(on)")
             }
             XCTAssertEqual(key, "MLX_QMM_TILE64")
+        }
+
+        /// The upstream routes of mlx core v0.32.5 that overlap a fork route are off by default and
+        /// behind their switches (numen-tech/gemma4-qat#1696). `sdpa_split` runs on every GPU but
+        /// Apple6: 5 query tokens x 8 query heads per KV head stack to 40 rows.
+        func testUpstreamRoutesAreOffUntilTheirSwitch() throws {
+            XCTAssertGreaterThanOrEqual(GPUFamilyRoute.upstreamRoutesVersion, 2)
+            XCTAssertEqual(GPUFamilyRoute.sdpaNAXFusedEnvironmentKey, "MLX_SDPA_NAX_FUSED")
+            XCTAssertGreaterThanOrEqual(GPUFamilyRoute.qmvMMAVersion, 3)
+            XCTAssertEqual(GPUFamilyRoute.qmmNAXStagedEnvironmentKey, "MLX_QMM_NAX_STAGED")
+            let key = GPUFamilyRoute.sdpaSplitEnvironmentKey
+            XCTAssertEqual(key, "MLX_SDPA_SPLIT")
+            #if os(macOS)
+                let device = MTLCopyAllDevices().first ?? MTLCreateSystemDefaultDevice()
+            #else
+                let device = MTLCreateSystemDefaultDevice()
+            #endif
+            let apple6 =
+                ProcessInfo.processInfo.environment["MLX_FORCE_GPU_FAMILY"] == "apple6"
+                || (device?.supportsFamily(.apple6) == true
+                    && device?.supportsFamily(.apple7) == false)
+            let saved = ProcessInfo.processInfo.environment[key]
+            defer {
+                if let saved { setenv(key, saved, 1) } else { unsetenv(key) }
+            }
+            let q = (MLXRandom.normal([1, 16, 5, 64], key: MLXRandom.key(11)) * 0.3).asType(.float16)
+            let k = (MLXRandom.normal([1, 2, 256, 64], key: MLXRandom.key(12)) * 0.3).asType(.float16)
+            let v = (MLXRandom.normal([1, 2, 256, 64], key: MLXRandom.key(13)) * 0.3).asType(.float16)
+            eval(q, k, v)
+            var outputs = [MLXArray]()
+            for on in [false, true, false] {
+                if on { setenv(key, "1", 1) } else { unsetenv(key) }
+                let (y, kernels) = GPUFamilyRoute.traceKernels { () -> MLXArray in
+                    let y = MLXFast.scaledDotProductAttention(
+                        queries: q, keys: k, values: v, scale: 0.125, mask: nil)
+                    eval(y)
+                    return y
+                }
+                let split = kernels.contains { $0.contains("attention_split") || $0.contains("sdpa_split") }
+                XCTAssertEqual(split, on && !apple6, "on \(on): \(kernels)")
+                outputs.append(y)
+            }
+            // The default route's bits are the same before and after the switch was on.
+            XCTAssertTrue(arrayEqual(outputs[0], outputs[2]).item(Bool.self))
+            let error = abs(outputs[1].asType(.float32) - outputs[0].asType(.float32)).max().item(Float.self)
+            XCTAssertLessThan(error, 2e-2)
         }
 
         /// A 4-row affine 4-bit product names the qmv_mma kernel only under its switch, and only on a
