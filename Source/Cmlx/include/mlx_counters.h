@@ -282,6 +282,15 @@ mlx_array mlx_array_new_data_managed_payload_nonresident(
 size_t mlx_residency_wired_bytes(void);
 
 /**
+ * The bytes of every allocation the Metal residency sets track, wired or not
+ * (`ResidencySets::tracked_size()`): the wired limit that covers all of them. A
+ * buffer made with `mlx_array_new_data_managed_payload_nonresident` is not
+ * among them. 0 without Metal, or where residency sets are unavailable
+ * (numen-tech/gemma4-qat#3768). Not part of mlx-c.
+ */
+size_t mlx_residency_tracked_bytes(void);
+
+/**
  * 1 when the GPU's Metal residency sets are on (`ResidencySets::enabled()`: a
  * Metal 3 GPU on macOS 15 / iOS 18 or later), 0 without Metal or where they
  * are unavailable, which is where `mlx_residency_wired_bytes` always reads 0

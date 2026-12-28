@@ -108,6 +108,15 @@ extern "C" size_t mlx_residency_wired_bytes(void) {
       .wired_size();
 }
 
+extern "C" size_t mlx_residency_tracked_bytes(void) {
+  if (!mlx::core::metal::is_available()) {
+    return 0;
+  }
+  return mlx::core::metal::device(mlx::core::Device::gpu)
+      .residency_sets()
+      .tracked_size();
+}
+
 extern "C" int mlx_residency_sets_enabled(void) {
   if (!mlx::core::metal::is_available()) {
     return 0;
