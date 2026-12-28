@@ -261,6 +261,11 @@
         /// what a raised wired limit covers (numen-tech/gemma4-qat#1228).
         public static var residencyWiredBytes: Int { Int(mlx_residency_wired_bytes()) }
 
+        /// The bytes of every allocation the residency sets track, wired or not: the wired limit
+        /// that covers them all. Arrays made with `init(nonResidentRawPointer:)` are not among
+        /// them; 0 where residency sets are unavailable (numen-tech/gemma4-qat#3768).
+        public static var residencyTrackedBytes: Int { Int(mlx_residency_tracked_bytes()) }
+
         /// Whether the GPU's Metal residency sets are on (a Metal 3 GPU on macOS 15 / iOS 18 or
         /// later). Where they are not, nothing is tracked and ``residencyWiredBytes`` is always 0,
         /// so a test that judges wiring by it checks this first (numen-tech/gemma4-qat#1228).
@@ -332,6 +337,7 @@
         public static func setQmvGatherP1(_ enabled: Bool) {}
         public static var maxActiveTasksEnvVersion: Int { 0 }
         public static var residencyWiredBytes: Int { 0 }
+        public static var residencyTrackedBytes: Int { 0 }
         public static var residencySetsAvailable: Bool { false }
         public static var isNAXAvailable: Bool { false }
         public static func traceKernels<R>(_ body: () throws -> R) rethrows -> (

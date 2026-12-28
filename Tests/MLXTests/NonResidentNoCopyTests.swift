@@ -65,6 +65,7 @@
                 size: 256 * mib, policy: WiredSumPolicy(), manager: .shared, kind: .active)
             _ = await ticket.start()
             let baseline = GPUFamilyRoute.residencyWiredBytes
+            let trackedBaseline = GPUFamilyRoute.residencyTrackedBytes
             let tracksResidency = GPUFamilyRoute.residencySetsAvailable
 
             let released = ReleaseCount()
@@ -99,6 +100,11 @@
                 }
                 eval(plain)
                 if tracksResidency {
+                    XCTAssertLessThan(
+                        GPUFamilyRoute.residencyTrackedBytes, trackedBaseline + 2 * bytes,
+                        "the non-resident array is tracked")
+                    XCTAssertGreaterThanOrEqual(
+                        GPUFamilyRoute.residencyTrackedBytes, GPUFamilyRoute.residencyWiredBytes)
                     XCTAssertGreaterThanOrEqual(GPUFamilyRoute.residencyWiredBytes, baseline + bytes)
                 }
             }
